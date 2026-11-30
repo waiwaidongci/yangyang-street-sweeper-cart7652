@@ -30,6 +30,14 @@ def workflow():
         "observation": contract.Observation.model_json_schema(),
         "parameters": contract.Parameters.model_json_schema(),
         "handoff_rule": decision.RULE,
+        "garage": {
+            "release_field": contract.PRIMARY_OUTPUT,
+            "plan": "/api/runs/{run_id}/garage/plan",
+            "check_in": "/api/runs/{run_id}/garage/check-in",
+            "confirm": "/api/runs/{run_id}/garage/confirm",
+            "rules": "stopped cars keep their bay; rebooked cars must meet the window; "
+                     "group swaps are all-or-nothing; first check-in wins.",
+        },
     }
 
 

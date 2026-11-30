@@ -48,6 +48,16 @@ curl --fail http://127.0.0.1:18278/api/auth/login \
 按 `reserve_bay` 返回分组数量和复核数，可把 `group_totals` 中的键传给 `group` 取得组内分页。
 响应包含原始观测批次 SHA-256，便于下游追踪。
 
+## 车库车位合排
+
+新获批运行会按叶重新校准窗口（见下节），原本能赶上旧窗口的车可能赶不上新窗口。`/api/runs/{id}/garage` 在该获批发布之上合排车位：
+
+1. `POST /api/runs/{id}/garage/plan`（分析员）提交各车到各车位的预计里程 `legs`、各车原单所持车位 `holdings` 与可选的校准后窗口 `windows`。返回停跑车、复跑车与换位建议；本步只生成建议，不移动车位。
+2. `POST /api/runs/{id}/garage/check-in`（分析员）记录先到车辆的进库。以先确认为准，已进库的车照原单，重试不再占第二个车位。
+3. `POST /api/runs/{id}/garage/confirm`（审核员）按整组确认换位，整组齐全且成员均未进库才换位。重复请求按 `request_key` 回读新旧窗口与换位依据，不重复占位。
+
+规则：赶不上新窗口的车停跑，原预约仍占车位；用各车到各车位的预计里程合排，优先让最多停跑车复跑；改约车辆必须赶上窗口；进库与改约并发时以先确认为准。`GET /api/runs/{id}/garage` 读取当前车位状态与未确认建议。
+
 ## 观测与算法
 
 每行均需提供批次内唯一的 `id`。范围、参数默认值和错误由 `/api/workflow` 与 API 共同约束。
@@ -63,12 +73,14 @@ curl --fail http://127.0.0.1:18278/api/auth/login \
 
 调优字段为 `tree_depth`。可查阅 `backend/src/domain/algorithm.py` 中的拟合、指标和导出字段。`fixture.py` 固定模拟数据随机种子，作业保存输入哈希及算法参数。演示数据用于验证代码和交接流程，门槛为该模拟团队的验收设置。
 
+窗口的保守扣减按叶计算：提前换下的刷盘只证明寿命下限，故以各叶留出样本超估里程（预测减实际）的八成分位作为该叶扣减；无留样样本的叶沿用原全局扣减。`diagnostics` 中的 `calibrated_leaves` 与 `fallback_leaves` 记录两类叶的数量。
+
 ## 源码
 
-- `backend/src/domain/` 定义观测、算法、复核门槛和样本。
+- `backend/src/domain/` 定义观测、算法、复核门槛、样本与车位合排。
 - `backend/src/routes/`、`schemas/`、`services/`、`models/` 分别处理 HTTP、数据结构、业务和查询。
 - `backend/src/worker.py` 执行后台任务。PostgreSQL 保存队列和领取租约，Redis 加速唤醒并执行请求配额。
-- `backend/migrations/` 保存数据库约束。角色、作业状态及审核枚举同时见 `backend/src/enums.py`。
+- `backend/migrations/` 保存数据库约束。角色、作业状态、审核及预约枚举同时见 `backend/src/enums.py`。
 
 本地开发可在宿主机运行 Python 3.11。安装 `backend/requirements.txt` 并设置 `DATABASE_URL`、`REDIS_URL`、`JWT_SECRET` 后，在 `backend/` 执行 `uvicorn src.app:app` 及 `python -m src.worker`。也可以直接通过 Compose 验证完整工作流。
 
